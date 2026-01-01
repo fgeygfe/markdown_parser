@@ -1,0 +1,18 @@
+{
+  "name": "fgeygfe/markdown_parser",
+  "version": "0.1.0",
+  "deps": {
+    "moonbitlang/ulex-runtime": "0.4.1"
+  },
+  "bin-deps": {
+    "moonbitlang/yacc": "0.7.2",
+    "moonbitlang/ulex": "0.3.10"
+  },
+  "readme": "README.md",
+  "repository": "",
+  "license": "Apache-2.0",
+  "keywords": [],
+  "description": "",
+  "source": "src",
+  "examples": "examples"
+}

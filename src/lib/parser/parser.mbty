@@ -1,0 +1,219 @@
+// Markdown Parser using MoonYacc
+// This parser can parse markdown structure with headings, paragraphs, lists, code blocks, etc.
+
+%derive<Show> Token
+%derive<Show> ParseError
+%position<Int>
+%start markdown_document
+
+// Tokens
+%token EOF
+%token<Int> HEADING           // #, ##, ###, etc.
+%token<String> TEXT          // Text content
+%token CODE_START            // `
+%token CODE_BLOCK_START      // ```
+%token STRONG_START          // ** (also used as end)
+%token EMPHASIS_START        // * (also used as end)
+%token LINK_START            // [
+%token LINK_END              // ]
+%token IMAGE_START           // ![
+%token PAREN_OPEN            // (
+%token PAREN_CLOSE           // )
+%token QUOTE                 // "
+%token NEWLINE               // \n
+%token LIST_ITEM             // - or *
+%token ORDERED_LIST_ITEM     // 1. 2. etc.
+%token BLOCKQUOTE            // >
+%token HORIZONTAL_RULE       // --- or ***
+%token TABLE_SEPARATOR       // |
+%token TABLE_ALIGN_LEFT      // :---
+%token TABLE_ALIGN_CENTER    // :---:
+%token TABLE_ALIGN_RIGHT     // ---:
+
+// Type definitions
+%type<@ast.Node> markdown_document
+%type<@ast.Block> block
+%type<Array[@ast.Block]> block_list
+%type<@ast.Block> heading_block
+%type<@ast.Block> paragraph_block
+%type<@ast.Block> list_block
+%type<@ast.Block> code_block_block
+%type<@ast.Block> blockquote_block
+%type<@ast.Block> horizontal_rule_block
+%type<Array[@ast.Inline]> inline_list
+%type<@ast.Inline> inline
+%type<@ast.Inline> text_inline
+%type<@ast.Inline> code_inline
+%type<@ast.Inline> strong_inline
+%type<@ast.Inline> emphasis_inline
+%type<@ast.Inline> link_inline
+%type<@ast.Inline> image_inline
+%type<@ast.List> list
+%type<Array[@ast.ListItem]> list_items
+%type<@ast.ListItem> list_item
+%type<@ast.CodeBlock> code_block
+%type<String> code_block_content
+%type<@ast.Link> link
+%type<@ast.Image> image
+%type<String> link_url
+%type<String> link_title
+%type<String> image_alt
+%type<String> image_url
+%type<String> image_title
+
+%%
+
+markdown_document
+  : block_list EOF                    { @ast.Node::Document($1) }
+  | EOF                               { @ast.Node::Document([]) }
+  ;
+
+block_list
+  : block block_list                  { [$1] + $2 }
+  | block                              { [$1] }
+  |                                    { [] }
+  ;
+
+block
+  : heading_block                     { $1 }
+  | paragraph_block                   { $1 }
+  | list_block                        { $1 }
+  | code_block_block                  { $1 }
+  | blockquote_block                  { $1 }
+  | horizontal_rule_block             { $1 }
+  ;
+
+heading_block
+  : HEADING inline_list NEWLINE       { @ast.Block::Heading(@ast.Heading({ level: $1, content: $2 })) }
+  | HEADING inline_list EOF            { @ast.Block::Heading(@ast.Heading({ level: $1, content: $2 })) }
+  ;
+
+paragraph_block
+  : inline_list NEWLINE               { @ast.Block::Paragraph($1) }
+  | inline_list EOF                   { @ast.Block::Paragraph($1) }
+  ;
+
+list_block
+  : list NEWLINE                      { @ast.Block::List($1) }
+  | list EOF                          { @ast.Block::List($1) }
+  ;
+
+list
+  : list_items                         { @ast.List({ ordered: false, items: $1 }) }
+  | ordered_list_items                 { @ast.List({ ordered: true, items: $1 }) }
+  ;
+
+list_items
+  : LIST_ITEM inline_list NEWLINE list_items  { [@ast.ListItem({ content: [@ast.Block::Paragraph($2)] })] + $4 }
+  | LIST_ITEM inline_list NEWLINE              { [@ast.ListItem({ content: [@ast.Block::Paragraph($2)] })] }
+  | LIST_ITEM inline_list EOF                   { [@ast.ListItem({ content: [@ast.Block::Paragraph($2)] })] }
+  ;
+
+ordered_list_items
+  : ORDERED_LIST_ITEM inline_list NEWLINE ordered_list_items  { [@ast.ListItem({ content: [@ast.Block::Paragraph($2)] })] + $4 }
+  | ORDERED_LIST_ITEM inline_list NEWLINE                      { [@ast.ListItem({ content: [@ast.Block::Paragraph($2)] })] }
+  | ORDERED_LIST_ITEM inline_list EOF                           { [@ast.ListItem({ content: [@ast.Block::Paragraph($2)] })] }
+  ;
+
+code_block_block
+  : CODE_BLOCK_START code_block CODE_BLOCK_START NEWLINE  { @ast.Block::CodeBlock($2) }
+  | CODE_BLOCK_START code_block CODE_BLOCK_START EOF       { @ast.Block::CodeBlock($2) }
+  ;
+
+code_block
+  : TEXT code_block_content            { @ast.CodeBlock({ language: Some($1), code: $2 }) }
+  | NEWLINE code_block_content         { @ast.CodeBlock({ language: None, code: $2 }) }
+  | code_block_content                 { @ast.CodeBlock({ language: None, code: $1 }) }
+  ;
+
+code_block_content
+  : TEXT code_block_content           { $1 + "\n" + $2 }
+  | NEWLINE code_block_content         { "\n" + $2 }
+  | TEXT                              { $1 }
+  | NEWLINE                            { "\n" }
+  |                                    { "" }
+  ;
+
+blockquote_block
+  : BLOCKQUOTE inline_list NEWLINE     { @ast.Block::BlockQuote([@ast.Block::Paragraph($2)]) }
+  | BLOCKQUOTE inline_list EOF         { @ast.Block::BlockQuote([@ast.Block::Paragraph($2)]) }
+  ;
+
+horizontal_rule_block
+  : HORIZONTAL_RULE NEWLINE            { @ast.Block::HorizontalRule }
+  | HORIZONTAL_RULE EOF                { @ast.Block::HorizontalRule }
+  ;
+
+inline_list
+  : inline inline_list                 { [$1] + $2 }
+  | inline                              { [$1] }
+  |                                    { [] }
+  ;
+
+inline
+  : text_inline                        { $1 }
+  | code_inline                        { $1 }
+  | strong_inline                      { $1 }
+  | emphasis_inline                    { $1 }
+  | link_inline                        { $1 }
+  | image_inline                       { $1 }
+  ;
+
+text_inline
+  : TEXT                               { @ast.Inline::Text($1) }
+  ;
+
+code_inline
+  : CODE_START TEXT CODE_START         { @ast.Inline::Code($2) }
+  ;
+
+strong_inline
+  : STRONG_START inline_list STRONG_START  { @ast.Inline::Strong($2) }
+  ;
+
+emphasis_inline
+  : EMPHASIS_START inline_list EMPHASIS_START  { @ast.Inline::Emphasis($2) }
+  ;
+
+link_inline
+  : LINK_START inline_list LINK_END PAREN_OPEN link_url PAREN_CLOSE        { @ast.Inline::Link(@ast.Link({ text: $2, url: $5, title: None })) }
+  | LINK_START inline_list LINK_END PAREN_OPEN link_url QUOTE link_title QUOTE PAREN_CLOSE  { @ast.Inline::Link(@ast.Link({ text: $2, url: $5, title: Some($7) })) }
+  ;
+
+link_url
+  : TEXT                               { $1 }
+  | TEXT link_url                      { $1 + $2 }
+  ;
+
+link_title
+  : TEXT                               { $1 }
+  | TEXT link_title                    { $1 + " " + $2 }
+  ;
+
+image_inline
+  : IMAGE_START image_alt LINK_END PAREN_OPEN image_url PAREN_CLOSE        { @ast.Inline::Image(@ast.Image({ alt: $3, url: $6, title: None })) }
+  | IMAGE_START image_alt LINK_END PAREN_OPEN image_url QUOTE image_title QUOTE PAREN_CLOSE  { @ast.Inline::Image(@ast.Image({ alt: $3, url: $6, title: Some($8) })) }
+  ;
+
+image_alt
+  : TEXT                               { $1 }
+  | TEXT image_alt                     { $1 + $2 }
+  ;
+
+image_url
+  : TEXT                               { $1 }
+  | TEXT image_url                     { $1 + $2 }
+  ;
+
+image_title
+  : TEXT                               { $1 }
+  | TEXT image_title                   { $1 + " " + $2 }
+  ;
+
+%%
+
+// Footer code
+fn init {
+  ()
+}
+

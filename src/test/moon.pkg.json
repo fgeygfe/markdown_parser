@@ -1,0 +1,13 @@
+{
+  "import": [
+    {
+      "path": "markdown_parser/lib/lexer",
+      "alias": "lexer"
+    },
+    {
+      "path": "markdown_parser/lib/parser",
+      "alias": "parser"
+    }
+  ]
+}
+

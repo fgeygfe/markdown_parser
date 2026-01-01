@@ -1,0 +1,186 @@
+{
+pub suberror LexError {
+  EndOfInput
+  UnexpectedEndOfFile
+}
+
+pub enum Token {
+  EOF
+  HEADING(Int)           // #, ##, ###, etc.
+  TEXT(String)
+  CODE_START             // `
+  CODE_BLOCK_START       // ```
+  STRONG_START           // **
+  EMPHASIS_START         // *
+  LINK_START             // [
+  LINK_END               // ]
+  IMAGE_START            // ![
+  PAREN_OPEN             // (
+  PAREN_CLOSE            // )
+  QUOTE                  // "
+  NEWLINE                // \n
+  LIST_ITEM              // - or *
+  ORDERED_LIST_ITEM      // 1. 2. etc.
+  BLOCKQUOTE             // >
+  HORIZONTAL_RULE        // --- or ***
+  TABLE_SEPARATOR        // |
+  TABLE_ALIGN_LEFT       // :---
+  TABLE_ALIGN_CENTER     // :---:
+  TABLE_ALIGN_RIGHT      // ---:
+} derive(Show)
+}
+
+// 主 token 函数
+rule token[T : @lexbuf.IStringLexbuf](lexbuf : T) -> Token raise LexError {
+  parse {
+    // 代码块开始/结束 ```
+    "```" => { CODE_BLOCK_START }
+    
+    // 水平线 --- 或 ***（至少3个）
+    "---" => { HORIZONTAL_RULE }
+    "***" => { HORIZONTAL_RULE }
+    
+    // 表格对齐（必须在 --- 之前）
+    ":---:" => { TABLE_ALIGN_CENTER }
+    ":---" => { TABLE_ALIGN_LEFT }
+    "---:" => { TABLE_ALIGN_RIGHT }
+    
+    // 标题 # ## ### #### ##### ######
+    "######" => { HEADING(6) }
+    "#####" => { HEADING(5) }
+    "####" => { HEADING(4) }
+    "###" => { HEADING(3) }
+    "##" => { HEADING(2) }
+    "#" => { HEADING(1) }
+    
+    // 图片开始 ![
+    "![" => { IMAGE_START }
+    
+    // 链接开始 [
+    '[' => { LINK_START }
+    
+    // 链接结束 ]
+    ']' => { LINK_END }
+    
+    // 括号
+    '(' => { PAREN_OPEN }
+    ')' => { PAREN_CLOSE }
+    
+    // 引号
+    '"' => { QUOTE }
+    
+    // 表格分隔符
+    '|' => { TABLE_SEPARATOR }
+    
+    // 粗体 **
+    "**" => { STRONG_START }
+    
+    // 斜体 *（必须在 ** 之后）
+    '*' => { EMPHASIS_START }
+    
+    // 代码 `
+    '`' => { CODE_START }
+    
+    // 引用 >
+    '>' => { BLOCKQUOTE }
+    
+    // 列表项 - 或 *
+    '-' => { LIST_ITEM }
+    '*' => { LIST_ITEM }
+    
+    // 有序列表项 1. 2. 3. etc.
+    (['0'-'9']+ '.') as num => { ORDERED_LIST_ITEM }
+    
+    // 换行
+    '\n' => { NEWLINE }
+    '\r' => { NEWLINE }
+    "\r\n" => { NEWLINE }
+    
+    // 文本内容（不包含特殊字符）
+    (_ \ ['#' '`' '*' '[' ']' '(' ')' '"' '|' '>' '-' '\n' '\r'])+ as text => { 
+      TEXT(text) 
+    }
+    
+    // 单个字符作为文本
+    _ as c => { 
+      TEXT(String::make(1, c))
+    }
+    
+    // EOF
+    "" => { EOF }
+  }
+}
+
+{
+///|
+/// 将 lexer.Token 转换为 parser.Token
+///|
+fn convert_token(lex_token : Token) -> @parser.Token {
+  match lex_token {
+    EOF => @parser.EOF
+    HEADING(level) => @parser.HEADING(level)
+    TEXT(text) => @parser.TEXT(text)
+    CODE_START => @parser.CODE_START
+    CODE_BLOCK_START => @parser.CODE_BLOCK_START
+    STRONG_START => @parser.STRONG_START
+    EMPHASIS_START => @parser.EMPHASIS_START
+    LINK_START => @parser.LINK_START
+    LINK_END => @parser.LINK_END
+    IMAGE_START => @parser.IMAGE_START
+    PAREN_OPEN => @parser.PAREN_OPEN
+    PAREN_CLOSE => @parser.PAREN_CLOSE
+    QUOTE => @parser.QUOTE
+    NEWLINE => @parser.NEWLINE
+    LIST_ITEM => @parser.LIST_ITEM
+    ORDERED_LIST_ITEM => @parser.ORDERED_LIST_ITEM
+    BLOCKQUOTE => @parser.BLOCKQUOTE
+    HORIZONTAL_RULE => @parser.HORIZONTAL_RULE
+    TABLE_SEPARATOR => @parser.TABLE_SEPARATOR
+    TABLE_ALIGN_LEFT => @parser.TABLE_ALIGN_LEFT
+    TABLE_ALIGN_CENTER => @parser.TABLE_ALIGN_CENTER
+    TABLE_ALIGN_RIGHT => @parser.TABLE_ALIGN_RIGHT
+  }
+}
+
+///|
+/// 主 tokenize 函数
+///|
+pub fn tokenize(
+  input : String
+) -> Array[(@parser.Token, Int, Int)] {
+  let tokens : Array[(@parser.Token, Int, Int)] = []
+  let lexbuf = @lexbuf.StringLexbuf::from_string(input)
+  let mut done = false
+  
+  while !done {
+    try {
+      let start_pos = lexbuf.curr_pos()
+      let lex_token = token(lexbuf)
+      let end_pos = lexbuf.curr_pos()
+      let parser_token = convert_token(lex_token)
+      
+      match parser_token {
+        @parser.EOF => {
+          tokens.push((parser_token, start_pos, end_pos))
+          done = true
+        }
+        _ => {
+          tokens.push((parser_token, start_pos, end_pos))
+        }
+      }
+    } catch {
+      EndOfInput => {
+        tokens.push((@parser.EOF, lexbuf.curr_pos(), lexbuf.curr_pos()))
+        done = true
+      }
+      _ => {
+        tokens.push((@parser.EOF, lexbuf.curr_pos(), lexbuf.curr_pos()))
+        done = true
+      }
+    }
+  } else {
+    tokens
+  }
+}
+}
+
